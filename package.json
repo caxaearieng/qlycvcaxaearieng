@@ -1,0 +1,1 @@
+{ "name": "qlycvcaxaearieng", "version": "1.0.0", "private": true, "description": "Phần mềm quản lý công việc Công an xã Ea Riêng", "dependencies": { "firebase-admin": "^12.0.0" } }
