@@ -1,0 +1,65 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Hàm dùng chung ----
+    function signed() { return request.auth != null; }
+    function isAdmin() {
+      return signed()
+        && request.auth.token.email == 'nguyenngoctuancaxearieng@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function meDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function active() {
+      return signed()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && meDoc().trangThai == 'Đang hoạt động';
+    }
+    function staff() { return isAdmin() || active(); }
+    // Trưởng CAX (roleLevel 1) và Phó Trưởng CAX (roleLevel 2)
+    function lead()  { return isAdmin() || (active() && meDoc().roleLevel <= 2); }
+    function mine(t) { return t.canBoChuTriUid == request.auth.uid || request.auth.uid in t.canBoPhoiHopUids; }
+
+    // ---- users: thông tin công khai trong đơn vị (họ tên, chức vụ, nhóm quyền, trạng thái) ----
+    match /users/{id} {
+      allow read: if staff() || (signed() && request.auth.uid == id);
+      allow write: if isAdmin();
+    }
+
+    // ---- userPrivate: CCCD, ngày sinh, số điện thoại, tên đăng nhập (chỉ Quản trị và chính chủ đọc) ----
+    match /userPrivate/{id} {
+      allow read: if isAdmin() || (signed() && request.auth.uid == id);
+      allow write: if isAdmin();
+    }
+
+    // ---- taskGroups ----
+    match /taskGroups/{id} {
+      allow read: if staff();
+      allow write: if lead();
+    }
+
+    // ---- tasks ----
+    match /tasks/{id} {
+      allow read: if staff();
+      allow create, delete: if lead();
+      allow update: if lead()
+        || (active() && mine(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['tyLeHoanThanh', 'trangThai', 'ghiChu', 'updatedAt'])
+            && request.resource.data.trangThai != 'Đã hoàn thành');   // chỉ Chỉ huy/Phụ trách mới xác nhận hoàn thành
+    }
+
+    // ---- evidences ----
+    match /evidences/{id} {
+      allow read, create: if staff();
+      allow update, delete: if lead();
+    }
+
+    // ---- auditLogs: ai cũng ghi được, chỉ Quản trị xem ----
+    match /auditLogs/{id} {
+      allow create: if staff();
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}
